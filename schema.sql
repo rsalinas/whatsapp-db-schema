@@ -3995,6 +3995,82 @@ CREATE INDEX message_system_poll_index
 CREATE TABLE call_spam_caller_state(_id INTEGER PRIMARY KEY AUTOINCREMENT,jid_row_id INTEGER NOT NULL UNIQUE,server_spam_state INTEGER,user_spam_state INTEGER);
 CREATE TABLE message_payment_details(message_row_id INTEGER PRIMARY KEY NOT NULL,service_type INTEGER NOT NULL DEFAULT 0,amount_value INTEGER,amount_offset INTEGER,amount_currency_code TEXT,payee_name TEXT,payer_name TEXT,transaction_timestamp_ms INTEGER,transaction_id TEXT,status INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE message_vpc_request(message_row_id INTEGER PRIMARY KEY NOT NULL,request_id TEXT NOT NULL,payload_schema_version INTEGER NOT NULL DEFAULT 0,scope INTEGER NOT NULL,state INTEGER NOT NULL,state_version INTEGER NOT NULL DEFAULT 0,origin INTEGER NOT NULL);
+CREATE TRIGGER call_spam_caller_state_delete_for_backup_changes_trigger
+        AFTER DELETE ON call_spam_caller_state
+        BEGIN
+          
+        DELETE FROM backup_changes
+        WHERE
+          (table_name = 'call_spam_caller_state')
+          AND
+          (table_row_id = OLD._id)
+          AND
+          (
+            (operation = 'INSERT')
+            OR
+            (operation = 'UPDATE')
+          )
+      ;
+          
+        INSERT INTO backup_changes (operation, table_name, table_row_id)
+        VALUES('DELETE', 'call_spam_caller_state', OLD._id)
+      ;
+        END;
+CREATE TRIGGER call_spam_caller_state_insert_for_backup_changes_trigger
+        AFTER INSERT ON call_spam_caller_state
+        BEGIN
+          
+        DELETE FROM backup_changes
+        WHERE
+          (table_name = 'call_spam_caller_state')
+          AND
+          (table_row_id = NEW._id)
+          AND
+          (
+            (operation = 'INSERT')
+            OR
+            (operation = 'UPDATE')
+          )
+      ;
+          
+        INSERT INTO backup_changes (operation, table_name, table_row_id)
+        VALUES('INSERT', 'call_spam_caller_state', NEW._id)
+      ;
+        END;
+CREATE TRIGGER call_spam_caller_state_update_for_backup_changes_trigger
+        AFTER UPDATE ON call_spam_caller_state
+        BEGIN
+          
+        DELETE FROM backup_changes
+        WHERE
+          (table_name = 'call_spam_caller_state')
+          AND
+          (table_row_id = NEW._id)
+          AND
+          (
+            (operation = 'INSERT')
+            OR
+            (operation = 'UPDATE')
+          )
+      ;
+          
+        INSERT INTO backup_changes (operation, table_name, table_row_id)
+        VALUES('UPDATE', 'call_spam_caller_state', NEW._id)
+      ;
+        END;
+CREATE TRIGGER message_bd_for_message_payment_details_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_payment_details WHERE message_row_id=old._id; END;
+CREATE TRIGGER message_bd_for_message_vpc_request_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_vpc_request WHERE message_row_id=old._id; END;
+CREATE INDEX message_vpc_request_request_id_index
+          ON message_vpc_request (request_id);
+CREATE INDEX private_ai_sync_mutation_chat_delete_thread_index
+          ON private_ai_sync_mutation_table (key_remote_jid_row_id, thread_key)
+          WHERE operation = 2;
+CREATE INDEX private_ai_sync_mutation_removal_index
+          ON private_ai_sync_mutation_table (operation)
+          WHERE operation IN (1, 2);
+CREATE INDEX private_ai_sync_mutation_requeue_marker_index
+          ON private_ai_sync_mutation_table (operation)
+          WHERE operation = 3;
 CREATE VIEW available_message_view AS
             SELECT
               
@@ -4409,79 +4485,3 @@ CREATE VIEW chat_view AS
                 chat.jid_row_id AS original_jid_row_id
             FROM chat AS chat
 /* chat_view(_id,hidden,subject,created_timestamp,last_message_row_id,display_message_row_id,last_read_message_row_id,last_read_receipt_sent_message_row_id,last_important_message_row_id,archived,sort_timestamp,mod_tag,gen,spam_detection,unseen_earliest_message_received_time,unseen_message_count,unseen_missed_calls_count,unseen_row_count,unseen_message_reaction_count,unseen_comment_message_count,last_message_reaction_row_id,last_seen_message_reaction_row_id,plaintext_disabled,vcard_ui_dismissed,change_number_notified_message_row_id,show_group_description,ephemeral_expiration,ephemeral_setting_timestamp,ephemeral_displayed_exemptions,ephemeral_disappearing_messages_initiator,unseen_important_message_count,group_type,growth_lock_level,growth_lock_expiration_ts,last_read_message_sort_id,display_message_sort_id,last_message_sort_id,last_read_receipt_sent_message_sort_id,has_new_community_admin_dialog_been_acknowledged,history_sync_progress,chat_lock,chat_origin,participation_status,chat_encryption_state,group_member_count,limited_sharing,limited_sharing_setting_timestamp,is_contact,ephemeral_after_read_duration,business_chat_state,chat_props,last_sticker_annotation_sort_id,business_chat_preference,jid_row_id,original_jid_row_id) */;
-CREATE TRIGGER call_spam_caller_state_delete_for_backup_changes_trigger
-        AFTER DELETE ON call_spam_caller_state
-        BEGIN
-          
-        DELETE FROM backup_changes
-        WHERE
-          (table_name = 'call_spam_caller_state')
-          AND
-          (table_row_id = OLD._id)
-          AND
-          (
-            (operation = 'INSERT')
-            OR
-            (operation = 'UPDATE')
-          )
-      ;
-          
-        INSERT INTO backup_changes (operation, table_name, table_row_id)
-        VALUES('DELETE', 'call_spam_caller_state', OLD._id)
-      ;
-        END;
-CREATE TRIGGER call_spam_caller_state_insert_for_backup_changes_trigger
-        AFTER INSERT ON call_spam_caller_state
-        BEGIN
-          
-        DELETE FROM backup_changes
-        WHERE
-          (table_name = 'call_spam_caller_state')
-          AND
-          (table_row_id = NEW._id)
-          AND
-          (
-            (operation = 'INSERT')
-            OR
-            (operation = 'UPDATE')
-          )
-      ;
-          
-        INSERT INTO backup_changes (operation, table_name, table_row_id)
-        VALUES('INSERT', 'call_spam_caller_state', NEW._id)
-      ;
-        END;
-CREATE TRIGGER call_spam_caller_state_update_for_backup_changes_trigger
-        AFTER UPDATE ON call_spam_caller_state
-        BEGIN
-          
-        DELETE FROM backup_changes
-        WHERE
-          (table_name = 'call_spam_caller_state')
-          AND
-          (table_row_id = NEW._id)
-          AND
-          (
-            (operation = 'INSERT')
-            OR
-            (operation = 'UPDATE')
-          )
-      ;
-          
-        INSERT INTO backup_changes (operation, table_name, table_row_id)
-        VALUES('UPDATE', 'call_spam_caller_state', NEW._id)
-      ;
-        END;
-CREATE TRIGGER message_bd_for_message_payment_details_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_payment_details WHERE message_row_id=old._id; END;
-CREATE TRIGGER message_bd_for_message_vpc_request_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_vpc_request WHERE message_row_id=old._id; END;
-CREATE INDEX message_vpc_request_request_id_index
-          ON message_vpc_request (request_id);
-CREATE INDEX private_ai_sync_mutation_chat_delete_thread_index
-          ON private_ai_sync_mutation_table (key_remote_jid_row_id, thread_key)
-          WHERE operation = 2;
-CREATE INDEX private_ai_sync_mutation_removal_index
-          ON private_ai_sync_mutation_table (operation)
-          WHERE operation IN (1, 2);
-CREATE INDEX private_ai_sync_mutation_requeue_marker_index
-          ON private_ai_sync_mutation_table (operation)
-          WHERE operation = 3;
