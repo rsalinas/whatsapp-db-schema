@@ -4,7 +4,7 @@ CREATE TABLE message_vcard_jid(_id INTEGER PRIMARY KEY AUTOINCREMENT, vcard_jid_
 CREATE TABLE receipt_orphaned (_id INTEGER PRIMARY KEY AUTOINCREMENT, chat_row_id INTEGER NOT NULL, from_me INTEGER NOT NULL, key_id TEXT NOT NULL, receipt_device_jid_row_id INTEGER NOT NULL, receipt_recipient_jid_row_id INTEGER, status INTEGER, timestamp INTEGER, read_origin INTEGER);
 CREATE TABLE message(_id INTEGER PRIMARY KEY AUTOINCREMENT,chat_row_id INTEGER NOT NULL,from_me INTEGER NOT NULL,key_id TEXT NOT NULL,sender_jid_row_id INTEGER,status INTEGER,broadcast INTEGER,recipient_count INTEGER,participant_hash TEXT,origination_flags INTEGER,origin INTEGER,timestamp INTEGER,received_timestamp INTEGER,receipt_server_timestamp INTEGER,message_type INTEGER,text_data TEXT,starred INTEGER,lookup_tables INTEGER,message_add_on_flags INTEGER,view_mode INTEGER,sort_id INTEGER NOT NULL DEFAULT 0, translated_text TEXT, view_replies_thread_id INTEGER, server_sts INTEGER);
 CREATE TABLE message_add_on_receipt_device (receipt_device_id INTEGER PRIMARY KEY AUTOINCREMENT, message_add_on_row_id INTEGER, receipt_device_jid_row_id INTEGER, receipt_device_timestamp INTEGER, primary_device_version INTEGER);
-CREATE TABLE group_participant_user (_id INTEGER PRIMARY KEY AUTOINCREMENT, group_jid_row_id INTEGER NOT NULL, user_jid_row_id INTEGER NOT NULL, rank INTEGER, pending INTEGER, add_timestamp INTEGER, label TEXT, join_method INTEGER, group_history_send_state INTEGER);
+CREATE TABLE group_participant_user (_id INTEGER PRIMARY KEY AUTOINCREMENT, group_jid_row_id INTEGER NOT NULL, user_jid_row_id INTEGER NOT NULL, rank INTEGER, pending INTEGER, add_timestamp INTEGER, label TEXT, join_method INTEGER, group_history_send_state INTEGER, show_admin_badge INTEGER);
 CREATE TABLE message_system_value_change(message_row_id INTEGER PRIMARY KEY,old_data TEXT);
 CREATE TABLE newsletter(chat_row_id INTEGER PRIMARY KEY,name TEXT NOT NULL,name_id INTEGER NOT NULL,description TEXT NOT NULL,description_id INTEGER NOT NULL,picture_url TEXT,picture_id INTEGER NOT NULL,preview_url TEXT,preview_id INTEGER NOT NULL,invite_code TEXT,handle TEXT,subscribers_count INTEGER NOT NULL,membership INTEGER NOT NULL,privacy INTEGER NOT NULL,verified INTEGER NOT NULL,muted INTEGER NOT NULL,oldest_message_retrieved INTEGER NOT NULL,suspended INTEGER NOT NULL DEFAULT 0,deleted INTEGER NOT NULL DEFAULT 0,show_enforced_update_banner INTEGER,reaction_setting INTEGER,reaction_setting_blocklist STRING,reaction_setting_update_ts INTEGER,verification_source INTEGER, admin_count INTEGER, wamo_sub_plan_id INTEGER, capabilities INTEGER, wamo_sub_status INTEGER, fts_index_state INTEGER, last_fts_message_indexed INTEGER, admin_activity_tone TEXT, follower_activity_tone TEXT, admin_activity_vibrate INTEGER, follower_activity_vibrate INTEGER, admin_profile_id INTEGER, admin_profile_name TEXT, admin_profile_picture_id INTEGER, admin_profile_picture_url TEXT, last_status_server_id INTEGER, last_filled_status_server_id INTEGER, refresh_after_interval_sec INTEGER, admin_profiles_enabled INTEGER, last_status_sent_time INTEGER);
 CREATE TABLE jid(_id INTEGER PRIMARY KEY AUTOINCREMENT,user TEXT NOT NULL,server TEXT NOT NULL,agent INTEGER,device INTEGER,type INTEGER,raw_string TEXT);
@@ -104,7 +104,7 @@ CREATE TABLE message_call_log(message_row_id INTEGER PRIMARY KEY,call_log_row_id
 CREATE TABLE message_vcard(_id INTEGER PRIMARY KEY AUTOINCREMENT,message_row_id INTEGER,vcard TEXT);
 CREATE TABLE message_streaming_sidecar(message_row_id INTEGER PRIMARY KEY,sidecar BLOB,chunk_lengths BLOB,timestamp INTEGER);
 CREATE TABLE message_quoted_ui_elements(message_row_id INTEGER NOT NULL PRIMARY KEY,element_type INTEGER,element_content TEXT);
-CREATE TABLE message_add_on_poll_vote(message_add_on_row_id INTEGER PRIMARY KEY,sender_timestamp INTEGER);
+CREATE TABLE message_add_on_poll_vote(message_add_on_row_id INTEGER PRIMARY KEY,sender_timestamp INTEGER, selected_option_hashes BLOB);
 CREATE TABLE call_link(_id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT NOT NULL,creator_jid_row_id INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE bot_message_prompts(message_row_id INTEGER PRIMARY KEY,chat_row_id INTEGER UNIQUE,prompts TEXT,impression_logged INTEGER DEFAULT 0);
 CREATE TABLE message_system_opt_out(message_row_id INTEGER PRIMARY KEY,biz_opt_out_category INTEGER,biz_opt_out_action INTEGER);
@@ -4071,6 +4071,8 @@ CREATE INDEX private_ai_sync_mutation_removal_index
 CREATE INDEX private_ai_sync_mutation_requeue_marker_index
           ON private_ai_sync_mutation_table (operation)
           WHERE operation = 3;
+CREATE TABLE message_poll_option_replay_base(poll_message_row_id INTEGER PRIMARY KEY,base BLOB NOT NULL);
+CREATE TABLE message_poll_option_replay_entry(_id INTEGER PRIMARY KEY AUTOINCREMENT,poll_message_row_id INTEGER NOT NULL,entry_type INTEGER NOT NULL,from_me INTEGER NOT NULL,key_id TEXT NOT NULL,sender_jid_row_id INTEGER NOT NULL,server_timestamp_ms INTEGER NOT NULL,edit_timestamp_ms INTEGER,option_hashes BLOB,revoked_from_me INTEGER,revoked_key_id TEXT,revoked_sender_jid_row_id INTEGER);
 CREATE VIEW available_message_view AS
             SELECT
               
@@ -4485,3 +4487,12 @@ CREATE VIEW chat_view AS
                 chat.jid_row_id AS original_jid_row_id
             FROM chat AS chat
 /* chat_view(_id,hidden,subject,created_timestamp,last_message_row_id,display_message_row_id,last_read_message_row_id,last_read_receipt_sent_message_row_id,last_important_message_row_id,archived,sort_timestamp,mod_tag,gen,spam_detection,unseen_earliest_message_received_time,unseen_message_count,unseen_missed_calls_count,unseen_row_count,unseen_message_reaction_count,unseen_comment_message_count,last_message_reaction_row_id,last_seen_message_reaction_row_id,plaintext_disabled,vcard_ui_dismissed,change_number_notified_message_row_id,show_group_description,ephemeral_expiration,ephemeral_setting_timestamp,ephemeral_displayed_exemptions,ephemeral_disappearing_messages_initiator,unseen_important_message_count,group_type,growth_lock_level,growth_lock_expiration_ts,last_read_message_sort_id,display_message_sort_id,last_message_sort_id,last_read_receipt_sent_message_sort_id,has_new_community_admin_dialog_been_acknowledged,history_sync_progress,chat_lock,chat_origin,participation_status,chat_encryption_state,group_member_count,limited_sharing,limited_sharing_setting_timestamp,is_contact,ephemeral_after_read_duration,business_chat_state,chat_props,last_sticker_annotation_sort_id,business_chat_preference,jid_row_id,original_jid_row_id) */;
+CREATE TRIGGER message_bd_for_message_poll_option_replay_base_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_base WHERE poll_message_row_id=old._id; END;
+CREATE TRIGGER message_bd_for_message_poll_option_replay_entry_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_entry WHERE poll_message_row_id=old._id; END;
+CREATE UNIQUE INDEX message_poll_option_replay_entry_key_idx
+            ON message_poll_option_replay_entry (
+              poll_message_row_id,
+              from_me,
+              key_id,
+              sender_jid_row_id
+            );
