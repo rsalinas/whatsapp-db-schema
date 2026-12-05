@@ -28,7 +28,6 @@ CREATE TABLE message_payment_status_update(message_row_id INTEGER PRIMARY KEY,tr
 CREATE TABLE group_notification_version(group_jid_row_id INTEGER PRIMARY KEY,subject_timestamp INTEGER NOT NULL,announcement_version INTEGER NOT NULL,participant_version INTEGER NOT NULL, group_join_request_timestamp INTEGER, group_photo_timestamp INTEGER);
 CREATE TABLE newsletter_subscribers(_id INTEGER PRIMARY KEY,chat_row_id INTEGER NOT NULL,jid_row_id INTEGER,display_name TEXT,profile_picture_direct_path TEXT,subscription_time INTEGER,role INTEGER NOT NULL DEFAULT 0,type_of_fetch INTEGER NOT NULL DEFAULT 0,fetched_time INTEGER NOT NULL DEFAULT 0, admin_profile_id TEXT, admin_profile_name TEXT, admin_profile_picture_id INTEGER, admin_profile_picture_url TEXT);
 CREATE TABLE mms_thumbnail_metadata(message_row_id INTEGER PRIMARY KEY,direct_path TEXT,media_key BLOB,media_key_timestamp INTEGER,enc_thumb_hash TEXT,thumb_hash TEXT,thumb_width INTEGER,thumb_height INTEGER,transferred INTEGER,micro_thumbnail BLOB,insert_timestamp INTEGER,handle TEXT);
-CREATE TABLE bot_chat_info(chat_row_id INTEGER PRIMARY KEY,pip_enabled BOOLEAN DEFAULT 0,welcome_request_message_sent BOOLEAN, bot_metrics_thread_origin TEXT);
 CREATE TABLE audio_data(message_row_id INTEGER PRIMARY KEY,waveform BLOB,background_color INTEGER NOT NULL DEFAULT 0, transcription_status INTEGER, transcription_locale INTEGER, transcription_confidence_threshold INTEGER, transcription_request_locale INTEGER, transcription_feedback_submitted INTEGER, transcription_id TEXT, background_color_changed INTEGER DEFAULT 0);
 CREATE TABLE status_crossposting_v3(status_message_row_id INTEGER,crossposting_session_id TEXT,crossposting_status_unique_id TEXT,state INTEGER,media_file_path TEXT,direct_url_path TEXT,destination INTEGER,PRIMARY KEY (status_message_row_id, destination));
 CREATE TABLE joinable_call_log(call_log_row_id INTEGER PRIMARY KEY,call_id TEXT NOT NULL,joinable_video_call INTEGER NOT NULL DEFAULT 0,group_jid_row_id INTEGER NOT NULL DEFAULT 0, phash_identifier TEXT, self_other_device_connected INTEGER, is_lgc_add INTEGER);
@@ -185,7 +184,6 @@ CREATE TABLE message_association(_id INTEGER PRIMARY KEY AUTOINCREMENT,child_mes
 CREATE TABLE message_logging_funnel_id(message_row_id INTEGER PRIMARY KEY,fs_funnel_id STRING,ps_funnel_id STRING);
 CREATE TABLE message_system_biz_callback_enabled(message_row_id INTEGER PRIMARY KEY,callback_expiry_timestamp INTEGER, outgoing_failed_call_id TEXT);
 CREATE TABLE media_processed_video(_id INTEGER PRIMARY KEY AUTOINCREMENT,message_row_id INTEGER,direct_path TEXT,height INTEGER,width INTEGER,file_size INTEGER,bitrate INTEGER,quality INTEGER,capabilities TEXT);
-CREATE TABLE reporting_info(_id INTEGER PRIMARY KEY AUTOINCREMENT,message_row_id INTEGER NOT NULL,reporting_tag BLOB NOT NULL,reporting_token BLOB,reporting_token_content BLOB,reporting_token_version INTEGER,stanza_id STRING,send_timestamp LONG,receive_timestamp LONG, stanza_id_text TEXT, receive_flow INTEGER, is_message_add_on INTEGER);
 CREATE TABLE message_system_biz_callback_disabled(message_row_id INTEGER PRIMARY KEY,callback_expiry_timestamp INTEGER, outgoing_failed_call_id TEXT);
 CREATE TABLE message_album(message_row_id INTEGER PRIMARY KEY,image_count INTEGER NOT NULL DEFAULT 0,video_count INTEGER NOT NULL DEFAULT 0, expected_image_count INTEGER, expected_video_count INTEGER);
 CREATE TABLE message_sticker_pack(message_row_id INTEGER PRIMARY KEY,sticker_pack_id TEXT NOT NULL,tray_icon_file_name TEXT NOT NULL,pack_name TEXT NOT NULL,pack_description TEXT,publisher TEXT, image_data_hash TEXT, sticker_pack_size INTEGER, sticker_pack_origin INTEGER);
@@ -2423,7 +2421,6 @@ WHERE
           INSERT INTO backup_changes (operation, table_name, table_row_id)
 VALUES('UPDATE', 'receipt_user', NEW._id);
         END;
-CREATE TRIGGER reporting_info_bd_for_reporting_info_content_trigger BEFORE DELETE ON reporting_info BEGIN DELETE FROM reporting_info_content WHERE reporting_info_row_id=old._id; END;
 CREATE TRIGGER suggest_as_you_type_delete_oldest_trigger BEFORE INSERT ON suggest_as_you_type FOR EACH ROW WHEN (SELECT COUNT(*) FROM suggest_as_you_type ) > 2000 BEGIN DELETE FROM suggest_as_you_type WHERE message_row_id = (SELECT MIN(message_row_id) FROM suggest_as_you_type); END;
 CREATE TRIGGER suggested_replies_delete_oldest_trigger BEFORE INSERT ON suggested_replies FOR EACH ROW WHEN (SELECT COUNT(*) FROM suggested_replies ) > 2000 BEGIN DELETE FROM suggested_replies WHERE message_row_id = (SELECT MIN(message_row_id) FROM suggested_replies); END;
 CREATE TRIGGER user_device_delete_for_backup_changes_trigger
@@ -2665,9 +2662,6 @@ CREATE UNIQUE INDEX newsletter_my_reaction_orphan_message_index ON newsletter_my
 CREATE INDEX newsletter_membership_index ON newsletter (membership);
 CREATE INDEX newsletter_code_index ON newsletter (invite_code);
 CREATE INDEX newsletter_subscribers_by_type_index ON newsletter_subscribers (chat_row_id, type_of_fetch);
-CREATE INDEX reporting_info_receive_timestamp_index ON reporting_info (receive_timestamp);
-CREATE INDEX reporting_info_send_timestamp_index ON reporting_info (send_timestamp);
-CREATE INDEX reporting_info_message_row_id_index ON reporting_info (message_row_id);
 CREATE INDEX labels_sort_id ON labels (sort_id);
 CREATE UNIQUE INDEX labeled_jid_index ON labeled_jid (label_id, jid_row_id);
 CREATE INDEX attachments_quick_reply_id_index ON quick_reply_attachments (quick_reply_id);
@@ -4073,6 +4067,15 @@ CREATE INDEX private_ai_sync_mutation_requeue_marker_index
           WHERE operation = 3;
 CREATE TABLE message_poll_option_replay_base(poll_message_row_id INTEGER PRIMARY KEY,base BLOB NOT NULL);
 CREATE TABLE message_poll_option_replay_entry(_id INTEGER PRIMARY KEY AUTOINCREMENT,poll_message_row_id INTEGER NOT NULL,entry_type INTEGER NOT NULL,from_me INTEGER NOT NULL,key_id TEXT NOT NULL,sender_jid_row_id INTEGER NOT NULL,server_timestamp_ms INTEGER NOT NULL,edit_timestamp_ms INTEGER,option_hashes BLOB,revoked_from_me INTEGER,revoked_key_id TEXT,revoked_sender_jid_row_id INTEGER);
+CREATE TRIGGER message_bd_for_message_poll_option_replay_base_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_base WHERE poll_message_row_id=old._id; END;
+CREATE TRIGGER message_bd_for_message_poll_option_replay_entry_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_entry WHERE poll_message_row_id=old._id; END;
+CREATE UNIQUE INDEX message_poll_option_replay_entry_key_idx
+            ON message_poll_option_replay_entry (
+              poll_message_row_id,
+              from_me,
+              key_id,
+              sender_jid_row_id
+            );
 CREATE VIEW available_message_view AS
             SELECT
               
@@ -4487,12 +4490,12 @@ CREATE VIEW chat_view AS
                 chat.jid_row_id AS original_jid_row_id
             FROM chat AS chat
 /* chat_view(_id,hidden,subject,created_timestamp,last_message_row_id,display_message_row_id,last_read_message_row_id,last_read_receipt_sent_message_row_id,last_important_message_row_id,archived,sort_timestamp,mod_tag,gen,spam_detection,unseen_earliest_message_received_time,unseen_message_count,unseen_missed_calls_count,unseen_row_count,unseen_message_reaction_count,unseen_comment_message_count,last_message_reaction_row_id,last_seen_message_reaction_row_id,plaintext_disabled,vcard_ui_dismissed,change_number_notified_message_row_id,show_group_description,ephemeral_expiration,ephemeral_setting_timestamp,ephemeral_displayed_exemptions,ephemeral_disappearing_messages_initiator,unseen_important_message_count,group_type,growth_lock_level,growth_lock_expiration_ts,last_read_message_sort_id,display_message_sort_id,last_message_sort_id,last_read_receipt_sent_message_sort_id,has_new_community_admin_dialog_been_acknowledged,history_sync_progress,chat_lock,chat_origin,participation_status,chat_encryption_state,group_member_count,limited_sharing,limited_sharing_setting_timestamp,is_contact,ephemeral_after_read_duration,business_chat_state,chat_props,last_sticker_annotation_sort_id,business_chat_preference,jid_row_id,original_jid_row_id) */;
-CREATE TRIGGER message_bd_for_message_poll_option_replay_base_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_base WHERE poll_message_row_id=old._id; END;
-CREATE TRIGGER message_bd_for_message_poll_option_replay_entry_trigger BEFORE DELETE ON message BEGIN DELETE FROM message_poll_option_replay_entry WHERE poll_message_row_id=old._id; END;
-CREATE UNIQUE INDEX message_poll_option_replay_entry_key_idx
-            ON message_poll_option_replay_entry (
-              poll_message_row_id,
-              from_me,
-              key_id,
-              sender_jid_row_id
-            );
+CREATE TABLE bot_chat_info(chat_row_id INTEGER PRIMARY KEY,welcome_request_message_sent BOOLEAN,bot_metrics_thread_origin TEXT);
+CREATE TABLE reporting_info(_id INTEGER PRIMARY KEY AUTOINCREMENT,message_row_id INTEGER NOT NULL,reporting_tag BLOB NOT NULL,stanza_id STRING,send_timestamp LONG,receive_timestamp LONG,stanza_id_text TEXT,receive_flow INTEGER,is_message_add_on INTEGER);
+CREATE INDEX reporting_info_receive_timestamp_index 
+          ON reporting_info (receive_timestamp);
+CREATE INDEX reporting_info_send_timestamp_index 
+          ON reporting_info (send_timestamp);
+CREATE INDEX reporting_info_message_row_id_index 
+          ON reporting_info (message_row_id);
+CREATE TRIGGER reporting_info_bd_for_reporting_info_content_trigger BEFORE DELETE ON reporting_info BEGIN DELETE FROM reporting_info_content WHERE reporting_info_row_id=old._id; END;
